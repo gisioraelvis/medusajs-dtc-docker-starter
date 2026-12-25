@@ -163,6 +163,14 @@ class MpesaPaymentProviderService extends AbstractPaymentProvider<MpesaOptions> 
   ): Promise<InitiatePaymentOutput> {
     const { amount, currency_code, context } = input;
 
+    // Daraja has no currency field: it would charge a EUR 20 cart as KES 20.
+    if (currency_code?.toLowerCase() !== "kes") {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `M-Pesa only supports KES, but this payment is in ${currency_code?.toUpperCase()}`,
+      );
+    }
+
     // phone_number should be passed via input.data from the storefront
     // e.g. sdk.store.payment.initiatePaymentSession(cart, { provider_id: "pp_mpesa_mpesa", data: { phone_number: "254712345678" } })
     const rawPhone =

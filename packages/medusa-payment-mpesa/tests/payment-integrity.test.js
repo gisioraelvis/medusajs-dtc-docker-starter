@@ -129,3 +129,29 @@ test("callback fails closed without a valid secret", async (t) => {
   assert.equal(await call({ secret: ["hook"] }), 401);
   assert.equal(await call({ secret: "hook" }), 200);
 });
+
+test("refuses currencies other than KES before charging", async () => {
+  const provider = new Provider(
+    { logger },
+    { consumer_key: "key", consumer_secret: "secret", webhook_secret: "hook" },
+  );
+  let pushes = 0;
+  provider.client_ = {
+    stkPush: async () => {
+      pushes++;
+      return { CheckoutRequestID: "ws_1", MerchantRequestID: "m" };
+    },
+  };
+  const initiate = (currency_code) =>
+    provider.initiatePayment({
+      amount: 20,
+      currency_code,
+      data: { phone_number, session_id: "payses_1" },
+    });
+
+  await assert.rejects(initiate("eur"), /only supports KES.*EUR/);
+  await assert.rejects(initiate(undefined), /only supports KES/);
+  assert.equal(pushes, 0);
+  await initiate("KES");
+  assert.equal(pushes, 1);
+});

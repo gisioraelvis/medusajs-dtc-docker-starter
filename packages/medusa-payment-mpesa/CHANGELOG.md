@@ -5,6 +5,12 @@ All notable changes to `medusa-payment-mpesa` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.3] - 2026-12-25
+
+### Fixed
+- Payments in any currency other than KES are now refused. Previously the amount was charged in KES without conversion, so a EUR 20 cart cost the shopper KES 20.
+- README: documented that the package must also be listed under `plugins` for its API routes to load, and that the status route needs the publishable API key.
+
 ## [1.0.2] - 2026-12-25
 
 ### Security

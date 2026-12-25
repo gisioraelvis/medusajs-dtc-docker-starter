@@ -61,6 +61,8 @@ yarn add medusa-payment-mpesa
 
 ### 1. Register the provider in `medusa-config.ts`
 
+The package goes in two places: `plugins` loads its API routes, and the payment module's `providers` loads the payment provider.
+
 ```typescript
 import { loadEnv, defineConfig } from "@medusajs/framework/utils";
 import type { MpesaOptions } from "medusa-payment-mpesa";
@@ -69,6 +71,7 @@ loadEnv(process.env.NODE_ENV || "development", process.cwd());
 
 module.exports = defineConfig({
   // ...
+  plugins: [{ resolve: "medusa-payment-mpesa", options: {} }],
   modules: [
     {
       resolve: "@medusajs/medusa/payment",
@@ -121,6 +124,8 @@ MPESA_INITIATOR_PASSWORD=Safaricom123  # Required only for refunds
 > Create app at [Daraja Dashboard](https://developer.safaricom.co.ke/dashboard/myapps) and copy the credentials.
 
 ### 3. Set up Kenya Region
+
+M-Pesa only supports KES. Payment sessions in any other currency are refused.
 
 1. Go to **Medusa Admin → Settings → [Regions](https://docs.medusajs.com/user-guide/settings/regions)**
 2. Click **Create**
@@ -215,7 +220,9 @@ await sdk.store.payment.initiatePaymentSession(cart, {
 
 ## API Routes (added automatically by the plugin)
 
-All four public routes are registered automatically by the plugin without any manual configuration.
+These routes load once the package is listed under `plugins` in `medusa-config.ts`. Like all Medusa `/store` routes, they require the `x-publishable-api-key` header.
+
+> **Known limitation:** Daraja can't send that header, so its callbacks don't reach these routes yet. Payments are unaffected, because `authorizePayment` queries Daraja directly. Refunds from Medusa fail, because they need the receipt number the callback delivers; refund from the M-Pesa portal instead.
 
 | Method | Path                                     | Auth   | Description                       |
 | ------ | ---------------------------------------- | ------ | --------------------------------- |
@@ -287,6 +294,12 @@ async function checkMpesaStatus(
 ): Promise<MpesaStatusResponse> {
   const res = await fetch(
     `${BACKEND_URL}/store/mpesa/status/${encodeURIComponent(checkoutRequestId)}`,
+    {
+      headers: {
+        "x-publishable-api-key":
+          process.env.NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY!,
+      },
+    },
   );
   return res.json();
 }
