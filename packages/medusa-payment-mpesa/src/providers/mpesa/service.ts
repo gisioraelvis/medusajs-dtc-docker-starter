@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "crypto";
 import {
   AbstractPaymentProvider,
   BigNumber,
@@ -38,7 +39,7 @@ export type MpesaOptions = {
   callback_base_url: string;
   initiator_name?: string;
   initiator_password?: string;
-  /** Optional secret env for webhook verification */
+  /** Must equal MPESA_WEBHOOK_SECRET; without it every Daraja callback is rejected */
   webhook_secret?: string;
 };
 
@@ -54,12 +55,14 @@ type MpesaSessionData = {
   merchant_request_id: string;
   phone_number: string;
   amount: number;
+  /** Proves checkout_request_id was issued by Daraja for this payment session */
+  session_signature: string;
   /** Populated by callback webhook */
-  mpesa_receipt_number?: string;
-  /** "0" = success, non-zero = failure */
-  result_code?: string;
-  result_desc?: string;
-  transaction_date?: string;
+  mpesa_receipt_number?: string | null;
+  /** Informational only: never use it to decide whether a payment succeeded */
+  result_code?: string | null;
+  result_desc?: string | null;
+  transaction_date?: string | null;
 };
 
 class MpesaPaymentProviderService extends AbstractPaymentProvider<MpesaOptions> {
@@ -84,6 +87,32 @@ class MpesaPaymentProviderService extends AbstractPaymentProvider<MpesaOptions> 
         initiator_password: options.initiator_password,
       },
       this.logger_,
+    );
+
+    if (!options.webhook_secret) {
+      this.logger_.warn(
+        "[Mpesa] webhook_secret is not set: Daraja callbacks will be rejected",
+      );
+    }
+  }
+
+  private signSession(sessionId: string, checkoutRequestId: string): string {
+    return createHmac("sha256", this.options_.consumer_secret)
+      .update(`mpesa-session:${sessionId}:${checkoutRequestId}`)
+      .digest("hex");
+  }
+
+  private isIssuedForSession(
+    data: MpesaSessionData,
+    sessionId: string | undefined,
+  ): boolean {
+    if (!sessionId || typeof data.session_signature !== "string") return false;
+    const expected = Buffer.from(
+      this.signSession(sessionId, data.checkout_request_id),
+    );
+    const provided = Buffer.from(data.session_signature);
+    return (
+      expected.length === provided.length && timingSafeEqual(expected, provided)
     );
   }
 
@@ -156,6 +185,15 @@ class MpesaPaymentProviderService extends AbstractPaymentProvider<MpesaOptions> 
       );
     }
 
+    // Medusa sets session_id after spreading client data, so it can't be spoofed.
+    const sessionId = input.data?.session_id as string | undefined;
+    if (!sessionId) {
+      throw new MedusaError(
+        MedusaError.Types.UNEXPECTED_STATE,
+        "[Mpesa] Medusa did not provide a payment session id (requires Medusa >= 2.6.0)",
+      );
+    }
+
     const amountNumber = Number(amount);
     const baseCallbackUrl = `${this.options_.callback_base_url}/store/mpesa/callback`;
     const callbackUrl = this.options_.webhook_secret
@@ -182,6 +220,16 @@ class MpesaPaymentProviderService extends AbstractPaymentProvider<MpesaOptions> 
         merchant_request_id: result.MerchantRequestID,
         phone_number: phoneNumber,
         amount: amountNumber,
+        session_signature: this.signSession(
+          sessionId,
+          result.CheckoutRequestID,
+        ),
+        // Medusa merges this over the shopper's own session data, so any field
+        // left out here would keep whatever value the shopper sent.
+        mpesa_receipt_number: null,
+        result_code: null,
+        result_desc: null,
+        transaction_date: null,
       };
 
       return {
@@ -198,34 +246,32 @@ class MpesaPaymentProviderService extends AbstractPaymentProvider<MpesaOptions> 
 
   /**
    * Called when the customer completes checkout.
-   * Queries Daraja to verify the STK Push was successful.
+   * Always verifies with Daraja: session data is shopper-writable.
    */
   async authorizePayment(
     input: AuthorizePaymentInput,
   ): Promise<AuthorizePaymentOutput> {
     const data = input.data as unknown as MpesaSessionData;
 
-    // If the callback already populated result_code, use it
-    if (data?.result_code !== undefined) {
-      if (data.result_code === "0") {
-        return {
-          data: data as unknown as Record<string, unknown>,
-          status: "authorized",
-        };
-      }
-      return {
-        data: data as unknown as Record<string, unknown>,
-        status: "error",
-      };
-    }
-
-    // Otherwise, poll Daraja for status
     const checkoutRequestId = data?.checkout_request_id;
     if (!checkoutRequestId) {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
         "[Mpesa] Missing checkout_request_id in payment session data",
       );
+    }
+
+    // Until the STK Push returns, the stored session holds raw shopper data, so
+    // an already-paid checkout_request_id could otherwise be replayed here.
+    const sessionId = input.context?.idempotency_key;
+    if (!this.isIssuedForSession(data, sessionId)) {
+      this.logger_.warn(
+        `[Mpesa] Rejected session ${sessionId ?? "unknown"}: checkout_request_id was not issued for it`,
+      );
+      return {
+        data: data as unknown as Record<string, unknown>,
+        status: "error",
+      };
     }
 
     try {
@@ -346,14 +392,6 @@ class MpesaPaymentProviderService extends AbstractPaymentProvider<MpesaOptions> 
 
     if (!data?.checkout_request_id) {
       return { status: "pending" };
-    }
-
-    // If callback already resolved it
-    if (data.result_code !== undefined) {
-      if (data.result_code === "0") {
-        return { status: "authorized" };
-      }
-      return { status: "error" };
     }
 
     try {

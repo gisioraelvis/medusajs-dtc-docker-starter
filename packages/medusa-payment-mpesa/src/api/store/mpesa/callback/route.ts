@@ -2,6 +2,13 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
 import { Modules } from "@medusajs/framework/utils";
 import type { IPaymentModuleService } from "@medusajs/framework/types";
 import type { Logger } from "@medusajs/framework/types";
+import { createHash, timingSafeEqual } from "crypto";
+
+const secretsMatch = (provided: unknown, expected: string): boolean => {
+  if (typeof provided !== "string") return false;
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(provided), digest(expected));
+};
 
 /**
  * POST /store/mpesa/callback
@@ -25,11 +32,14 @@ export const POST = async (
   // Header-based verification is kept as a fallback so that direct test calls can still pass a secret.
   // (e.g. from curl / Postman)
   const providedSecret =
-    (req.query?.secret as string | undefined) ||
-    (req.headers["x-mpesa-webhook-secret"] as string | undefined);
+    req.query?.secret || req.headers["x-mpesa-webhook-secret"];
 
-  if (expectedSecret && providedSecret !== expectedSecret) {
-    logger.warn("[Mpesa] Callback rejected: invalid webhook secret");
+  if (!expectedSecret || !secretsMatch(providedSecret, expectedSecret)) {
+    logger.warn(
+      expectedSecret
+        ? "[Mpesa] Callback rejected: invalid webhook secret"
+        : "[Mpesa] Callback rejected: MPESA_WEBHOOK_SECRET is not set",
+    );
     res.status(401).json({ ResultCode: 1, ResultDesc: "Unauthorized" });
     return;
   }
@@ -62,7 +72,7 @@ export const POST = async (
     // Persist result_code, result_desc and 
     // on success the M-Pesa receipt number into the payment session data.
     //
-    // Storing result_code lets authorizePayment short-circuit without an extra Daraja STK query on every order placement.  
+    // result_code is informational: authorizePayment always confirms with Daraja.
     // Storing mpesa_receipt_number lets refundPayment issue a B2B reversal later.
     //
     // Runs AFTER getWebhookActionAndData that updates the session status (authorized / failed) first.
