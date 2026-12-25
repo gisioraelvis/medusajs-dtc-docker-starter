@@ -5,6 +5,17 @@ All notable changes to `medusa-payment-mpesa` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.2] - 2026-12-25
+
+### Security
+- Fixed a payment bypass: a shopper could place an authorized order without paying by sending `result_code` in the payment session data, or by replaying an already-paid `checkout_request_id` while the STK Push was in flight. `authorizePayment` now always confirms with Daraja and only accepts the checkout issued for that session.
+- A shopper can no longer set `mpesa_receipt_number`, which refunds use to choose the transaction to reverse.
+- `/store/mpesa/callback` now rejects every request when `MPESA_WEBHOOK_SECRET` is not set. Pass the same value as the `webhook_secret` provider option.
+
+### Changed
+- Requires Medusa 2.6.0 or later.
+- Payment sessions created before upgrading are not accepted; those shoppers must restart the M-Pesa payment step. Upgrade during a quiet period and check for shoppers who paid but had not placed their order.
+
 ## [1.0.0] - 2025-07-01
 
 ### Added

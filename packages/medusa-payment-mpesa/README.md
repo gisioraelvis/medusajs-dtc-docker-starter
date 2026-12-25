@@ -39,7 +39,7 @@ A [Medusa v2 Payment Provider](https://docs.medusajs.com/resources/commerce-modu
 
 ## Requirements
 
-- Medusa v2 (`@medusajs/medusa >= 2.3.0`)
+- Medusa v2 (`@medusajs/medusa >= 2.6.0`)
 - Node.js >= 20
 - A [Safaricom Daraja app](https://developer.safaricom.co.ke) with Lipa Na M-Pesa Online enabled
 
@@ -87,6 +87,8 @@ module.exports = defineConfig({
               // Must be publicly reachable — Daraja POSTs callbacks here
               callback_base_url:
                 process.env.MPESA_CALLBACK_BASE_URL || process.env.BACKEND_URL,
+              // Must equal MPESA_WEBHOOK_SECRET; callbacks are rejected without it
+              webhook_secret: process.env.MPESA_WEBHOOK_SECRET,
               // Required only for refunds (M-Pesa reversals):
               initiator_name: process.env.MPESA_INITIATOR_NAME,
               initiator_password: process.env.MPESA_INITIATOR_PASSWORD,
@@ -108,12 +110,12 @@ MPESA_CONSUMER_SECRET=your_consumer_secret
 MPESA_BUSINESS_SHORT_CODE=174379
 MPESA_PASS_KEY=your_pass_key
 MPESA_CALLBACK_BASE_URL=https://your-backend.example.com
+MPESA_WEBHOOK_SECRET=  # Long random string, e.g. `openssl rand -hex 32`. Callbacks are rejected without it
 
 # Optional
 MPESA_ENVIRONMENT=sandbox  # Default: "sandbox" | Options: "sandbox" or "production"
 MPESA_INITIATOR_NAME=testapi  # Required only for refunds
 MPESA_INITIATOR_PASSWORD=Safaricom123  # Required only for refunds
-MPESA_WEBHOOK_SECRET=supersecret  # Optional secret for webhook verification
 ```
 
 > Create app at [Daraja Dashboard](https://developer.safaricom.co.ke/dashboard/myapps) and copy the credentials.
@@ -177,6 +179,8 @@ sequenceDiagram
     end
 ```
 
+> **Never treat payment session `data` as proof of payment.** The shopper can write to it through the Store API. `authorizePayment` always confirms with Daraja, and only for the `CheckoutRequestID` that was issued for that session.
+
 ---
 
 ## Supported Phone Number Formats
@@ -215,7 +219,7 @@ All four public routes are registered automatically by the plugin without any ma
 
 | Method | Path                                     | Auth   | Description                       |
 | ------ | ---------------------------------------- | ------ | --------------------------------- |
-| `POST` | `/store/mpesa/callback`                  | Public | Daraja STK Push result callback   |
+| `POST` | `/store/mpesa/callback`                  | Secret | Daraja STK Push result callback   |
 | `GET`  | `/store/mpesa/status/:checkoutRequestId` | Public | Storefront payment status polling |
 | `POST` | `/store/mpesa/reversal-result`           | Public | Daraja reversal result callback   |
 | `POST` | `/store/mpesa/reversal-timeout`          | Public | Daraja reversal timeout callback  |

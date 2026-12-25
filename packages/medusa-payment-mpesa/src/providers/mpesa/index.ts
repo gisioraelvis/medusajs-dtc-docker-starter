@@ -22,6 +22,7 @@ import { ModuleProvider, Modules } from "@medusajs/framework/utils";
  *         pass_key: process.env.MPESA_PASS_KEY,
  *         environment: process.env.MPESA_ENVIRONMENT || "sandbox",
  *         callback_base_url: process.env.MPESA_CALLBACK_BASE_URL || process.env.BACKEND_URL,
+ *         webhook_secret: process.env.MPESA_WEBHOOK_SECRET,
  *         // Only for refunds:
  *         initiator_name: process.env.MPESA_INITIATOR_NAME,
  *         initiator_password: process.env.MPESA_INITIATOR_PASSWORD,
