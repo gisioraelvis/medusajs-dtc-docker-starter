@@ -250,7 +250,13 @@ const MpesaPaymentButton = ({
           const resp = await fetch(
             `${backendUrl}/store/mpesa/status/${encodeURIComponent(
               checkoutRequestId
-            )}`
+            )}`,
+            {
+              headers: {
+                "x-publishable-api-key":
+                  process.env.NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY || "",
+              },
+            }
           )
           const result: {
             status: "paid" | "pending" | "cancelled" | "error"

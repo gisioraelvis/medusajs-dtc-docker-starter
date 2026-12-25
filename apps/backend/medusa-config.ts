@@ -18,6 +18,7 @@ module.exports = defineConfig({
       cookieSecret: process.env.COOKIE_SECRET || "supersecret",
     },
   },
+  plugins: [{ resolve: "medusa-payment-mpesa", options: {} }],
   modules: [
     {
       resolve: "@medusajs/medusa/payment",
